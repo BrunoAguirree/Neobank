@@ -2,15 +2,24 @@ import seed from "./seed.json" with { type: "json" };
 import { formatMxn, parseMxnToCents, sumCents } from "./money.mjs";
 
 const STORAGE_KEY = "brujula-demo-v1";
+const CLERK_PUBLISHABLE_KEY = "pk_test_YnVyc3Rpbmcta2l3aS0yNzg1LmNsZXJrLmFjY291bnRzLmRldiQ";
 
 const app = document.querySelector("#app");
 const resetButton = document.querySelector("#reset-demo");
+const appFooter = document.querySelector("#app-footer");
+const authActions = document.querySelector("#auth-actions");
 
 let state = structuredClone(seed);
+let currentUser = null;
+let clerk = null;
+
+function getStorageKey() {
+  return `${STORAGE_KEY}:${currentUser?.id ?? "unauthenticated"}`;
+}
 
 function loadState() {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    const saved = localStorage.getItem(getStorageKey());
     if (saved) state = JSON.parse(saved);
     return true;
   } catch {
@@ -21,7 +30,7 @@ function loadState() {
 
 function saveState() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(getStorageKey(), JSON.stringify(state));
     return true;
   } catch {
     renderStorageError();
@@ -53,7 +62,7 @@ function renderWelcome() {
       <p class="eyebrow">Give your money direction</p>
       <h1 id="welcome-title">Save for what’s next.</h1>
       <p class="lede">A simple way to see how small contributions can bring you closer to a goal.</p>
-      <div class="name-chip"><span class="avatar" aria-hidden="true">A</span><span>Alex’s demo · student</span></div>
+      <div class="name-chip"><span class="avatar" aria-hidden="true">${escapeHtml((state.user.displayName || "U").slice(0, 1).toUpperCase())}</span><span>${escapeHtml(state.user.displayName)}’s demo · student</span></div>
       <br />
       <button id="start-demo" class="primary" type="button">Enter demo</button>
     </section>`;
@@ -234,17 +243,95 @@ function renderStorageError() {
 
 resetButton.addEventListener("click", () => {
   try {
-    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(getStorageKey());
     state = structuredClone(seed);
+    state.user = getStateUser();
     renderWelcome();
   } catch {
     renderStorageError();
   }
 });
 
-if (loadState()) {
+function getStateUser() {
+  return {
+    id: currentUser.id,
+    displayName: currentUser.username || currentUser.firstName || currentUser.primaryEmailAddress?.emailAddress || "User",
+  };
+}
+
+function renderAuthError(message) {
+  app.innerHTML = `<section class="screen" aria-labelledby="auth-error-title"><div class="card"><h2 id="auth-error-title">Sign-in could not be loaded</h2><p class="error">${escapeHtml(message)}</p><p class="hint">Check your connection and reload the page.</p></div></section>`;
+}
+
+function renderSignIn() {
+  authActions.hidden = true;
+  appFooter.hidden = true;
+  app.innerHTML = `
+    <section class="screen auth-screen" aria-labelledby="sign-in-title">
+      <p class="eyebrow">Secure access</p>
+      <h1 id="sign-in-title">Sign in to continue.</h1>
+      <p class="lede">Use your username and password to open your savings demo.</p>
+      <div id="clerk-sign-in" class="clerk-card"></div>
+    </section>`;
+  clerk.mountSignIn(document.querySelector("#clerk-sign-in"));
+}
+
+function renderAuthActions() {
+  authActions.hidden = false;
+  appFooter.hidden = false;
+  authActions.innerHTML = `<span class="user-label">${escapeHtml(state.user.displayName)}</span><button id="sign-out" class="text-button" type="button">Sign out</button>`;
+  document.querySelector("#sign-out").addEventListener("click", () => clerk.signOut());
+}
+
+function loadScript(src, attributes = {}) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = src;
+    script.async = true;
+    script.crossOrigin = "anonymous";
+    Object.entries(attributes).forEach(([name, value]) => script.setAttribute(name, value));
+    script.addEventListener("load", resolve, { once: true });
+    script.addEventListener("error", () => reject(new Error(`Could not load ${src}`)), { once: true });
+    document.head.appendChild(script);
+  });
+}
+
+async function initializeClerk() {
+  const clerkDomain = atob(CLERK_PUBLISHABLE_KEY.split("_")[2]).slice(0, -1);
+  const baseUrl = `https://${clerkDomain}`;
+  await loadScript(`${baseUrl}/npm/@clerk/ui@1/dist/ui.browser.js`);
+  await loadScript(`${baseUrl}/npm/@clerk/clerk-js@6/dist/clerk.browser.js`, { "data-clerk-publishable-key": CLERK_PUBLISHABLE_KEY });
+  clerk = window.Clerk;
+  await clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor } });
+}
+
+function startAuthenticatedSession(user) {
+  currentUser = user;
+  loadState();
+  state.user = getStateUser();
+  renderAuthActions();
   if (state.goal) renderGoalSaved();
   else renderWelcome();
 }
 
+async function init() {
+  try {
+    await initializeClerk();
+    clerk.addListener(({ user }) => {
+      if (user) startAuthenticatedSession(user);
+      else {
+        currentUser = null;
+        renderSignIn();
+      }
+    });
+    if (clerk.isSignedIn) startAuthenticatedSession(clerk.user);
+    else renderSignIn();
+  } catch (error) {
+    renderAuthError(error.message);
+  }
+}
+
+init();
+
 export { parseMxnToCents, formatMxn };
+

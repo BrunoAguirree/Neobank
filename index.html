@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es-MX">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -11,7 +11,7 @@
     <main class="app-shell">
       <header class="topbar">
         <a class="brand" href="./index.html" aria-label="Compass, home">compass<span aria-hidden="true">.</span></a>
-        <span class="demo-badge">Demo mode</span>
+        <div id="auth-actions" class="auth-actions" hidden></div>
       </header>
 
       <section class="trust-banner" aria-label="Simulation notice">
@@ -21,7 +21,7 @@
 
       <div id="app" class="content" aria-live="polite"></div>
 
-      <footer class="footer">
+      <footer id="app-footer" class="footer" hidden>
         <button id="reset-demo" class="text-button" type="button">Reset demo</button>
         <span>Fictional data saved only in this browser</span>
       </footer>
